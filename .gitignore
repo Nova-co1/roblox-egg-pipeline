@@ -1,0 +1,16 @@
+# Generated 3D assets & bakes
+output/
+*.glb
+*.fbx
+*.blend
+*.blend1
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+
+# OS / Editor
+.DS_Store
+Thumbs.db

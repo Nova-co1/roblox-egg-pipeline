@@ -1,0 +1,79 @@
+name: Generate & Validate Test Egg GLB
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/**"
+      - ".github/workflows/generate-test-egg.yml"
+
+jobs:
+  generate-test-egg:
+    runs-on: ubuntu-latest
+    env:
+      BLENDER_VERSION: "4.2.3"
+      BLENDER_URL: "https://download.blender.org/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install headless Blender system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            curl \
+            xz-utils \
+            libx11-6 \
+            libxxf86vm1 \
+            libxcursor1 \
+            libxi6 \
+            libxinerama1 \
+            libxfixes3 \
+            libxrender1 \
+            libxkbcommon0 \
+            libsm6 \
+            libice6 \
+            libgl1
+
+      - name: Cache Blender ${{ env.BLENDER_VERSION }}
+        id: cache-blender
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/blender-${{ env.BLENDER_VERSION }}
+          key: blender-linux-x64-${{ env.BLENDER_VERSION }}
+
+      - name: Download and extract Blender ${{ env.BLENDER_VERSION }}
+        if: steps.cache-blender.outputs.cache-hit != 'true'
+        run: |
+          curl -fSL "${{ env.BLENDER_URL }}" -o /tmp/blender.tar.xz
+          mkdir -p "$HOME/.local/blender-${{ env.BLENDER_VERSION }}"
+          tar -xf /tmp/blender.tar.xz -C "$HOME/.local/blender-${{ env.BLENDER_VERSION }}" --strip-components=1
+          rm -f /tmp/blender.tar.xz
+
+      - name: Link Blender binary and verify version
+        run: |
+          sudo ln -sf "$HOME/.local/blender-${{ env.BLENDER_VERSION }}/blender" /usr/local/bin/blender
+          blender --version
+
+      - name: Generate single test egg in headless Blender
+        run: |
+          blender --background -noaudio --python scripts/generate_test_egg.py -- \
+            --output-dir output/test_egg \
+            --name celestial_royal_egg
+
+      - name: Validate exported GLB for Roblox compatibility
+        run: |
+          python3 scripts/validate_glb.py output/test_egg/celestial_royal_egg.glb --max-tris 20000
+
+      - name: Upload verified test egg GLB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-egg-celestial-royal-glb
+          path: |
+            output/test_egg/celestial_royal_egg.glb
+            output/test_egg/celestial_royal_egg.manifest.json
+          if-no-files-found: error
+          retention-days: 30
