@@ -1,0 +1,136 @@
+name: Generate & Validate 59 Biome Monsters
+
+on:
+  workflow_dispatch:
+    inputs:
+      tex_size:
+        description: "Baked PBR texture resolution (1024 default)"
+        required: false
+        default: "1024"
+  push:
+    branches:
+      - main
+    paths:
+      - "biome-monsters/**"
+      - "scripts/validate_glb.py"
+      - ".github/workflows/generate-biome-monsters.yml"
+
+jobs:
+  generate-monster-shards:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    env:
+      BLENDER_VERSION: "4.2.3"
+      BLENDER_URL: "https://download.blender.org/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install headless Blender system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            curl \
+            xz-utils \
+            libx11-6 \
+            libxxf86vm1 \
+            libxcursor1 \
+            libxi6 \
+            libxinerama1 \
+            libxfixes3 \
+            libxrender1 \
+            libxkbcommon0 \
+            libsm6 \
+            libice6 \
+            libgl1
+
+      - name: Cache Blender ${{ env.BLENDER_VERSION }}
+        id: cache-blender
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/blender-${{ env.BLENDER_VERSION }}
+          key: blender-linux-x64-${{ env.BLENDER_VERSION }}
+
+      - name: Download and extract Blender ${{ env.BLENDER_VERSION }}
+        if: steps.cache-blender.outputs.cache-hit != 'true'
+        run: |
+          curl -fSL "${{ env.BLENDER_URL }}" -o /tmp/blender.tar.xz
+          mkdir -p "$HOME/.local/blender-${{ env.BLENDER_VERSION }}"
+          tar -xf /tmp/blender.tar.xz -C "$HOME/.local/blender-${{ env.BLENDER_VERSION }}" --strip-components=1
+          rm -f /tmp/blender.tar.xz
+
+      - name: Link Blender binary
+        run: |
+          sudo ln -sf "$HOME/.local/blender-${{ env.BLENDER_VERSION }}/blender" /usr/local/bin/blender
+          blender --version
+
+      - name: Generate monster shard ${{ matrix.shard }}
+        run: |
+          TEX_SIZE="${{ github.event.inputs.tex_size || '1024' }}"
+          blender --background -noaudio --python biome-monsters/scripts/generate_monsters_batch.py -- \
+            --output-dir output/biome-monsters \
+            --shard "${{ matrix.shard }}" \
+            --num-shards 10 \
+            --tex-size "${TEX_SIZE}"
+
+      - name: Upload monster shard ${{ matrix.shard }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: monster-shard-${{ matrix.shard }}
+          path: output/biome-monsters/
+          retention-days: 7
+
+  package-and-verify-monsters:
+    needs: generate-monster-shards
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Pillow for GIF previews and contact sheet
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pil
+
+      - name: Download all 10 monster shard artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: monster-shard-*
+          path: output/biome-monsters
+          merge-multiple: true
+
+      - name: Package, build contact sheet & GIFs, and verify all 59 monsters + 295 clips
+        run: |
+          python3 biome-monsters/scripts/package_monsters.py \
+            --monsters-dir output/biome-monsters \
+            --collection-zip output/biome_monsters_59_premium_collection.zip \
+            --preview-zip output/biome_monsters_59_preview.zip
+
+      - name: Upload full 59-monster collection ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: biome-monsters-59-premium-collection-zip
+          path: |
+            output/biome_monsters_59_premium_collection*.zip
+            output/biome-monsters/reports/validation_report.json
+            output/biome-monsters/reports/validation_summary.md
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload 59-monster preview ZIP (renders, thumbnails, GIFs, contact sheet)
+        uses: actions/upload-artifact@v4
+        with:
+          name: biome-monsters-59-preview-zip
+          path: |
+            output/biome_monsters_59_preview.zip
+            output/biome-monsters/thumbnails/contact_sheet_59_monsters.png
+            output/biome-monsters/reports/validation_report.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
