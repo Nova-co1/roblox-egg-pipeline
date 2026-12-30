@@ -163,6 +163,7 @@ def _build_showcase_arena_glb(glb_path):
     """Build a lightweight valid binary GLB 2.0 10-pedestal rarity showcase arena."""
     positions = []
     normals = []
+    uvs = []
     indices = []
     v_offset = 0
 
@@ -179,9 +180,11 @@ def _build_showcase_arena_glb(glb_path):
         tc = v_offset
         positions.extend([cx, top_y, cz])
         normals.extend([0.0, 1.0, 0.0])
+        uvs.extend([0.5, 0.5])
         bc = v_offset + 1
         positions.extend([cx, bot_y, cz])
         normals.extend([0.0, -1.0, 0.0])
+        uvs.extend([0.5, 0.5])
         v_offset += 2
 
         top_ring = []
@@ -193,9 +196,11 @@ def _build_showcase_arena_glb(glb_path):
             top_ring.append(v_offset)
             positions.extend([x, top_y, z])
             normals.extend([0.0, 1.0, 0.0])
+            uvs.extend([0.5 + 0.5 * math.cos(a), 0.5 + 0.5 * math.sin(a)])
             bot_ring.append(v_offset + 1)
             positions.extend([x, bot_y, z])
             normals.extend([math.cos(a), 0.0, math.sin(a)])
+            uvs.extend([s / segs, 0.0])
             v_offset += 2
 
         for s in range(segs):
@@ -207,12 +212,13 @@ def _build_showcase_arena_glb(glb_path):
 
     pos_bytes = struct.pack(f"<{len(positions)}f", *positions)
     norm_bytes = struct.pack(f"<{len(normals)}f", *normals)
+    uv_bytes = struct.pack(f"<{len(uvs)}f", *uvs)
     idx_bytes = struct.pack(f"<{len(indices)}I", *indices)
 
     xs = positions[0::3]
     ys = positions[1::3]
     zs = positions[2::3]
-    bin_blob = pos_bytes + norm_bytes + idx_bytes
+    bin_blob = pos_bytes + norm_bytes + uv_bytes + idx_bytes
     while len(bin_blob) % 4 != 0:
         bin_blob += b"\x00"
 
@@ -222,17 +228,19 @@ def _build_showcase_arena_glb(glb_path):
         "scenes": [{"nodes": [0]}],
         "nodes": [{"mesh": 0, "name": "PetShowcaseArena"}],
         "materials": [{"name": "ShowcaseStone", "pbrMetallicRoughness": {"baseColorFactor": [0.16, 0.19, 0.30, 1.0], "metallicFactor": 0.25, "roughnessFactor": 0.45}}],
-        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "indices": 2, "material": 0}]}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 0}]}],
         "buffers": [{"byteLength": len(bin_blob)}],
         "bufferViews": [
             {"buffer": 0, "byteOffset": 0, "byteLength": len(pos_bytes), "target": 34962},
             {"buffer": 0, "byteOffset": len(pos_bytes), "byteLength": len(norm_bytes), "target": 34962},
-            {"buffer": 0, "byteOffset": len(pos_bytes) + len(norm_bytes), "byteLength": len(idx_bytes), "target": 34963},
+            {"buffer": 0, "byteOffset": len(pos_bytes) + len(norm_bytes), "byteLength": len(uv_bytes), "target": 34962},
+            {"buffer": 0, "byteOffset": len(pos_bytes) + len(norm_bytes) + len(uv_bytes), "byteLength": len(idx_bytes), "target": 34963},
         ],
         "accessors": [
             {"bufferView": 0, "componentType": 5126, "count": len(positions) // 3, "type": "VEC3", "min": [min(xs), min(ys), min(zs)], "max": [max(xs), max(ys), max(zs)]},
             {"bufferView": 1, "componentType": 5126, "count": len(normals) // 3, "type": "VEC3"},
-            {"bufferView": 2, "componentType": 5125, "count": len(indices), "type": "SCALAR"},
+            {"bufferView": 2, "componentType": 5126, "count": len(uvs) // 2, "type": "VEC2"},
+            {"bufferView": 3, "componentType": 5125, "count": len(indices), "type": "SCALAR"},
         ],
     }
     json_bytes = json.dumps(gltf, separators=(",", ":")).encode("utf-8")
