@@ -1,0 +1,130 @@
+name: Generate & Validate 185+ Roblox VFX Collection
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "roblox-vfx/**"
+      - "scripts/validate_glb.py"
+      - ".github/workflows/generate-roblox-vfx.yml"
+
+jobs:
+  generate-vfx-shards:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    env:
+      BLENDER_VERSION: "4.2.3"
+      BLENDER_URL: "https://download.blender.org/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install headless Blender system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            curl \
+            xz-utils \
+            libx11-6 \
+            libxxf86vm1 \
+            libxcursor1 \
+            libxi6 \
+            libxinerama1 \
+            libxfixes3 \
+            libxrender1 \
+            libxkbcommon0 \
+            libsm6 \
+            libice6 \
+            libgl1
+
+      - name: Cache Blender ${{ env.BLENDER_VERSION }}
+        id: cache-blender
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/blender-${{ env.BLENDER_VERSION }}
+          key: blender-linux-x64-${{ env.BLENDER_VERSION }}
+
+      - name: Download and extract Blender ${{ env.BLENDER_VERSION }}
+        if: steps.cache-blender.outputs.cache-hit != 'true'
+        run: |
+          curl -fSL "${{ env.BLENDER_URL }}" -o /tmp/blender.tar.xz
+          mkdir -p "$HOME/.local/blender-${{ env.BLENDER_VERSION }}"
+          tar -xf /tmp/blender.tar.xz -C "$HOME/.local/blender-${{ env.BLENDER_VERSION }}" --strip-components=1
+          rm -f /tmp/blender.tar.xz
+
+      - name: Link Blender binary
+        run: |
+          sudo ln -sf "$HOME/.local/blender-${{ env.BLENDER_VERSION }}/blender" /usr/local/bin/blender
+          blender --version
+
+      - name: Generate VFX shard ${{ matrix.shard }}
+        run: |
+          blender --background -noaudio --python roblox-vfx/scripts/generate_vfx_batch.py -- \
+            --output-dir output/roblox-vfx \
+            --shard "${{ matrix.shard }}" \
+            --num-shards 10
+
+      - name: Upload VFX shard ${{ matrix.shard }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: vfx-shard-${{ matrix.shard }}
+          path: output/roblox-vfx/
+          retention-days: 7
+
+  package-and-verify-vfx:
+    needs: generate-vfx-shards
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Pillow for GIFs and contact sheets
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pil
+
+      - name: Download all 10 VFX shard artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: vfx-shard-*
+          path: output/roblox-vfx
+          merge-multiple: true
+
+      - name: Package, build previews/Luau modules, validate & zip
+        run: |
+          python3 roblox-vfx/scripts/package_vfx.py \
+            --vfx-dir output/roblox-vfx \
+            --collection-zip output/ultimate_roblox_vfx_collection.zip \
+            --preview-zip output/ultimate_roblox_vfx_preview.zip
+
+      - name: Upload ultimate_roblox_vfx_collection.zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: ultimate-roblox-vfx-collection-zip
+          path: |
+            output/ultimate_roblox_vfx_collection.zip
+            output/roblox-vfx/manifests/validation_report.json
+            output/roblox-vfx/manifests/vfx_manifest.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload ultimate_roblox_vfx_preview.zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: ultimate-roblox-vfx-preview-zip
+          path: |
+            output/ultimate_roblox_vfx_preview.zip
+            output/roblox-vfx/previews/contact_sheet_185_vfx.png
+            output/roblox-vfx/showcase/vfx_showcase_overview.png
+            output/roblox-vfx/manifests/validation_report.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
