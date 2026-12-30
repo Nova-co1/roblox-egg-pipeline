@@ -45,12 +45,38 @@ def _add_box(bm, mask_layer, vw_map, center, size, rot_euler=(0.0, 0.0, 0.0), ma
 
 
 def _add_icosphere(bm, mask_layer, vw_map, center, radius, subdivisions=1, scale=(1.0, 1.0, 1.0), rot_euler=(0.0, 0.0, 0.0), mask=(0.0, 0.0, 0.0, 1.0), bone="Chest", smooth=True):
-    before_v = set(bm.verts)
-    before_f = set(bm.faces)
-    mat = Matrix.Translation(Vector(center)) @ Euler(rot_euler, "XYZ").to_matrix().to_4x4() @ Matrix.Diagonal((scale[0], scale[1], scale[2], 1.0))
-    bmesh.ops.create_icosphere(bm, subdivisions=subdivisions, radius=radius, matrix=mat)
-    new_verts = [v for v in bm.verts if v not in before_v]
-    new_faces = [f for f in bm.faces if f not in before_f]
+    phi = (1.0 + math.sqrt(5.0)) * 0.5
+    raw_pts = [
+        (-1, phi, 0), (1, phi, 0), (-1, -phi, 0), (1, -phi, 0),
+        (0, -1, phi), (0, 1, phi), (0, -1, -phi), (0, 1, -phi),
+        (phi, 0, -1), (phi, 0, 1), (-phi, 0, -1), (-phi, 0, 1),
+    ]
+    pts = [Vector(p).normalized() for p in raw_pts]
+    tris = [
+        (0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11),
+        (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8),
+        (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9),
+        (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1),
+    ]
+    for _ in range(subdivisions):
+        mid_cache = {}
+        def get_mid(a, b):
+            key = (a, b) if a < b else (b, a)
+            if key not in mid_cache:
+                mid_cache[key] = len(pts)
+                pts.append(((pts[a] + pts[b]) * 0.5).normalized())
+            return mid_cache[key]
+        new_tris = []
+        for a, b, c in tris:
+            ab = get_mid(a, b)
+            bc = get_mid(b, c)
+            ca = get_mid(c, a)
+            new_tris.extend([(a, ab, ca), (b, bc, ab), (c, ca, bc), (ab, bc, ca)])
+        tris = new_tris
+
+    mat = Matrix.Translation(Vector(center)) @ Euler(rot_euler, "XYZ").to_matrix().to_4x4() @ Matrix.Diagonal((scale[0] * radius, scale[1] * radius, scale[2] * radius, 1.0))
+    new_verts = [bm.verts.new(mat @ p) for p in pts]
+    new_faces = [bm.faces.new((new_verts[a], new_verts[b], new_verts[c])) for a, b, c in tris]
     _add_weighted_verts(bm, vw_map, new_verts, {bone: 1.0})
     bmesh.ops.recalc_face_normals(bm, faces=new_faces)
     _tag_faces(new_faces, mask_layer, mask, smooth=smooth)

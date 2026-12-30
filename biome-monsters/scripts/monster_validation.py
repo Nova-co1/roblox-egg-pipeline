@@ -60,10 +60,14 @@ def validate_monster_exports(monster_spec, glb_path, rigged_fbx_path, anim_fbx_m
         raise RuntimeError(f"Rigged FBX round-trip missing armature or mesh for {slug}")
     arm = fbx_arms[0]
     mesh_obj = fbx_meshes[0]
-    if len(arm.data.bones) < 8 or arm.data.bones.get("Root") is None:
-        raise RuntimeError(f"Rigged FBX invalid skeleton for {slug}: bones={len(arm.data.bones)}")
-    if len(mesh_obj.vertex_groups) < 8:
-        raise RuntimeError(f"Rigged FBX missing skinning vertex groups for {slug}")
+    rigged_fbx_bones = len(arm.data.bones)
+    if rigged_fbx_bones < 8 or arm.data.bones.get("Root") is None:
+        raise RuntimeError(f"Rigged FBX invalid skeleton for {slug}: bones={rigged_fbx_bones}")
+    min_vgs = max(10, int(rigged_fbx_bones * 0.65))
+    if len(mesh_obj.vertex_groups) < min_vgs:
+        raise RuntimeError(
+            f"Rigged FBX missing skinning vertex groups for {slug}: got {len(mesh_obj.vertex_groups)}, expected >={min_vgs}"
+        )
 
     # 5. Round-trip import & playback-verify all 5 animated FBXs
     anim_reports = {}
@@ -123,7 +127,7 @@ def validate_monster_exports(monster_spec, glb_path, rigged_fbx_path, anim_fbx_m
     return {
         "glb": glb_report,
         "rigged_fbx_bytes": os.path.getsize(rigged_fbx_path),
-        "rigged_fbx_bones": len(arm.data.bones),
+        "rigged_fbx_bones": rigged_fbx_bones,
         "animations": anim_reports,
         "status": "VALID",
     }
