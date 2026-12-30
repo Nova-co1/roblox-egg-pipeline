@@ -1,0 +1,132 @@
+name: Generate & Validate 600 Premium Roblox Pets
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "roblox-pets/**"
+      - "scripts/egg_catalog.py"
+      - "scripts/validate_glb.py"
+      - ".github/workflows/generate-roblox-pets.yml"
+
+jobs:
+  generate-pet-shards:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    env:
+      BLENDER_VERSION: "4.2.3"
+      BLENDER_URL: "https://download.blender.org/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install headless Blender system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            curl \
+            xz-utils \
+            libx11-6 \
+            libxxf86vm1 \
+            libxcursor1 \
+            libxi6 \
+            libxinerama1 \
+            libxfixes3 \
+            libxrender1 \
+            libxkbcommon0 \
+            libsm6 \
+            libice6 \
+            libgl1
+
+      - name: Cache Blender ${{ env.BLENDER_VERSION }}
+        id: cache-blender
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/blender-${{ env.BLENDER_VERSION }}
+          key: blender-linux-x64-${{ env.BLENDER_VERSION }}
+
+      - name: Download and extract Blender ${{ env.BLENDER_VERSION }}
+        if: steps.cache-blender.outputs.cache-hit != 'true'
+        run: |
+          curl -fSL "${{ env.BLENDER_URL }}" -o /tmp/blender.tar.xz
+          mkdir -p "$HOME/.local/blender-${{ env.BLENDER_VERSION }}"
+          tar -xf /tmp/blender.tar.xz -C "$HOME/.local/blender-${{ env.BLENDER_VERSION }}" --strip-components=1
+          rm -f /tmp/blender.tar.xz
+
+      - name: Link Blender binary
+        run: |
+          sudo ln -sf "$HOME/.local/blender-${{ env.BLENDER_VERSION }}/blender" /usr/local/bin/blender
+          blender --version
+
+      - name: Generate pet shard ${{ matrix.shard }}
+        run: |
+          blender --background -noaudio --python roblox-pets/scripts/generate_pets_batch.py -- \
+            --output-dir output/roblox-pets \
+            --shard "${{ matrix.shard }}" \
+            --num-shards 20
+
+      - name: Upload pet shard ${{ matrix.shard }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pet-shard-${{ matrix.shard }}
+          path: output/roblox-pets/
+          compression-level: 1
+          retention-days: 3
+
+  package-and-verify-pets:
+    needs: generate-pet-shards
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Pillow for GIFs and showcase contact sheets
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pil
+
+      - name: Download all 20 pet shard artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: pet-shard-*
+          path: output/roblox-pets
+          merge-multiple: true
+
+      - name: Package, generate Luau modules/previews, validate & build ZIPs
+        run: |
+          python3 roblox-pets/scripts/package_pets.py \
+            --pets-dir output/roblox-pets \
+            --collection-zip output/premium_600_roblox_pets_collection.zip \
+            --preview-zip output/premium_600_roblox_pets_preview.zip
+
+      - name: Upload full 600-pet collection ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: premium-600-roblox-pets-collection-zip
+          path: |
+            output/premium_600_roblox_pets_collection*.zip
+            output/roblox-pets/reports/validation_report.json
+            output/roblox-pets/reports/validation_summary.md
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload 600-pet preview ZIP (renders, thumbnails, GIFs, showcase sheets)
+        uses: actions/upload-artifact@v4
+        with:
+          name: premium-600-roblox-pets-preview-zip
+          path: |
+            output/premium_600_roblox_pets_preview*.zip
+            output/roblox-pets/previews/contact_sheet_600_pets.png
+            output/roblox-pets/previews/pet_showcase_overview.png
+            output/roblox-pets/reports/validation_report.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
